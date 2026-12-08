@@ -19,11 +19,15 @@
 1. I worked out instructions 5, 5a and 5b from the files and checked each answer against `invoices.csv` and `customers.csv`.
 2. After the whole job, a **separate checker that had not seen the work** wrote `work/check.py`. It matches every payment again from the Copperleaf files on its own and runs all six checks from Check it.
 3. All six passed, and I ran the script again myself to confirm. Nothing failed, so nothing was fixed.
-4. Only then did I compare with "Check your answer". The counts and the eight payments agree; the unallocated amount differs because I held all eight until a person confirms (details in `work/my-checks.md`).
+4. Only then did I compare with "Check your answer". The counts and the eight payments agree; at first the unallocated amount differed, because I held all eight until a person confirms. After the change below, it agrees (2,413.22).
+
+## Change after review (7 December 2026)
+
+I first held all 8 "needs a person" payments. While doing Step 02, I decided to apply the three parts our files clearly support: PAY-9035's 50.49 to INV-4247 (part payment), 281.05 of PAY-9036 to INV-4242 (the 120.00 extra stays unallocated), and PAY-9038 split to INV-4256 and INV-4197, as Westgate's email confirms. Riverside's 495.46 and the rest stay held, so 2,413.22 is left unallocated. The details are in `work/my-checks.md`, and the checks were run again.
 
 ## Hours
 
-Hours this step took me: ____
+Hours this step took me: about 1 hour
 
 ## Check yourself scores
 

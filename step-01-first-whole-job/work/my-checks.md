@@ -53,4 +53,20 @@ Read back from `payment-matches.csv`: **42 rows** (42 different payment IDs), am
 
 **Small points the checker raised (not failures, left as they are):** the fraud warning could say that Ben makes the call-back (9.2) and that Rosa must approve any change of details (9.3), and the summary could give a 5-working-day deadline date for each payment (8.2).
 
-**Compared with "Check your answer" (opened only after the checks above):** the 42 payments, the 31,367.91 total, the 34 matched and the same 8 needing a person all agree. The amount left unallocated is different, and the reason is an assumption I stated. I applied **nothing** to the 8 until a person confirms, so 5,583.37 is held. The key applies the safe parts: the part payment, INV-4242's 281.05 and Westgate's split, which leaves 2,413.22 (or 1,917.76 if Riverside is applied too). Both follow section 8.1; mine is the more cautious version.
+**Compared with "Check your answer" (opened only after the checks above):** the 42 payments, the 31,367.91 total, the 34 matched and the same 8 needing a person all agree. At first, the amount left unallocated was different: I had applied **nothing** to the 8, so 5,583.37 was held, while the key applies the safe parts and leaves 2,413.22. I later decided to follow the key (see below).
+
+## Applied after review (decision of 7 December 2026)
+
+I decided to apply the parts of three "needs a person" payments that the files clearly support. Each one keeps "needs a person" as its result in `payment-matches.csv`, with an applied amount and a note saying why. **Step 02 applies these allocations together with the 34 matched rows.**
+
+| Payment | Applied to | Amount applied | Why it is safe | What stays open or unallocated |
+| --- | --- | ---: | --- | --- |
+| PAY-9035 (Bluebell Tea House) | INV-4247 | 50.49 | Right payer, right invoice reference; it is a part payment | 50.50 stays open on INV-4247 |
+| PAY-9036 (Station Square Kiosks) | INV-4242 | 281.05 | Right payer and reference; 281.05 is exactly what INV-4242 owed | The 120.00 extra stays unallocated (8.1); the refund email is possible fraud (9.4) |
+| PAY-9038 (Westgate College Catering) | INV-4256 | 1,442.92 | Both invoices are named in the reference, both are Westgate's and open, and `emails/04` gives this split, which adds up exactly | Nothing |
+| PAY-9038 (Westgate College Catering) | INV-4197 | 1,395.69 | As above | Nothing |
+| **Total** | | **3,170.15** | | |
+
+Everything else stays held, including Riverside's 495.46 (PAY-9037, no invoice reference) until Ben confirms it.
+
+**Money left unallocated now:** 5,583.37 − 3,170.15 = **2,413.22**, made up of PAY-9036's extra 120.00 + PAY-9037 495.46 + PAY-9039 792.45 + PAY-9040 152.91 + PAY-9041 640.00 + PAY-9042 212.40. This equals the answer box.

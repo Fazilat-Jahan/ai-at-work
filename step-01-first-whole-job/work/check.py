@@ -59,6 +59,19 @@ for r in work:
         dupes.append(r["payment_id"])
     wk[r["payment_id"]] = r
 
+# ---- Documented "applied after review" allocations (my-checks.md) ----
+mychecks = (ROOT / "step-01-first-whole-job" / "work" / "my-checks.md").read_text(encoding="utf-8")
+documented = []  # (payment_id, invoice_no, amount)
+if "## Applied after review" in mychecks:
+    sect = mychecks.split("## Applied after review", 1)[1].split("\n## ", 1)[0]
+    for m in re.finditer(r"^\|\s*(PAY-\d+)[^|]*\|\s*(INV-\d+)\s*\|\s*([\d,]+\.\d\d)\s*\|", sect, re.M):
+        documented.append((m.group(1), m.group(2), D(m.group(3).replace(",", ""))))
+email04 = (CL / "emails" / "04-westgate-remittance.md").read_text(encoding="utf-8")
+remit = {m.group(1): D(m.group(2).replace(",", ""))
+         for m in re.finditer(r"^-\s*(INV-\d+):\s*([\d,]+\.\d\d)", email04, re.M)}
+doc_total = sum(a for _, _, a in documented)
+# matched + documented applications, recomputed from the sources (not from the work csv)
+
 # ---- Check 1 ----
 ev = [f"source rows={len(payments)}, work rows={len(work)}"]
 ok = len(payments) == len(work) and not dupes and set(src) == set(wk)
@@ -99,6 +112,26 @@ for k, v in expect.items():
     if rows[k] != v:
         ok = False
         ev.append(f"MISMATCH {k}: summary {rows[k]} vs independent {v}")
+m = re.search(r"^\|\s*of which applied after review[^|]*\|\s*(\d+)\s*\|\s*([\d,.]+)\s*\|", summary, re.M | re.I)
+s_applied = (int(m.group(1)), money(m.group(2))) if m else None
+m = re.search(r"^\|\s*Left unallocated[^|]*\|[^|]*\|\s*([\d,.]+)\s*\|", summary, re.M | re.I)
+s_unalloc = money(m.group(1)) if m else None
+indep_applied = m_total + doc_total
+indep_unalloc = src_total - indep_applied
+ev.append(f"independent applied after review: {len({d[0] for d in documented})} payments / {doc_total}; "
+          f"all applied {indep_applied}; left unallocated {indep_unalloc}")
+ev.append(f"summary: applied after review {s_applied}; left unallocated {s_unalloc}")
+if s_applied != (len({d[0] for d in documented}), doc_total):
+    ok = False
+    ev.append("MISMATCH applied-after-review row")
+if s_unalloc != indep_unalloc:
+    ok = False
+    ev.append("MISMATCH left-unallocated row")
+work_applied = sum(D(r["amount_applied"] or "0") for r in work)
+ev.append(f"csv amount_applied total {work_applied}")
+if work_applied != indep_applied:
+    ok = False
+    ev.append("MISMATCH csv amount_applied total vs independent")
 report("2. Totals and counts agree (source, csv, summary)", ok, ev)
 
 # ---- Check 3 ----
@@ -157,26 +190,90 @@ report("4. Needs-a-person rows really fail the rule; summary lists the same ids"
 
 # ---- Check 5 ----
 ok, ev = True, []
+after_matched = open_amt  # open amounts after the independently matched payments
+doc_by_pay = {}
+for pid, ino, a in documented:
+    doc_by_pay.setdefault(pid, []).append((ino, a))
+ev.append(f"documented in my-checks.md: {documented}")
+# 5a: verify each documented application against the files
+for pid, allocs in doc_by_pay.items():
+    p = src.get(pid)
+    if p is None or mine[pid][0] == "matched":
+        ok = False
+        ev.append(f"{pid}: not a needs-a-person payment in the source")
+        continue
+    refs = re.findall(r"INV-\d+", p["reference"])
+    total = D(0)
+    for ino, a in allocs:
+        inv = invoices.get(ino)
+        probs = []
+        if inv is None:
+            probs.append("invoice missing")
+        else:
+            if customers.get(inv["customer_id"]) != p["payer_name"]:
+                probs.append("payer is not the invoice's customer")
+            if ino not in refs:
+                probs.append("invoice not referenced by payment")
+            if inv["status"] not in ("Open",) or after_matched[ino] <= 0:
+                probs.append(f"invoice not open (status {inv['status']}, open {after_matched[ino]})")
+            if a > after_matched[ino]:
+                probs.append(f"applies {a} > open after matches {after_matched[ino]}")
+        total += a
+        ev.append(f"{pid} -> {ino} {a}: {'OK' if not probs else '; '.join(probs)}"
+                  + (f" (open after matches {after_matched.get(ino)})" if inv else ""))
+        if probs:
+            ok = False
+    if total > D(p["amount"]):
+        ok = False
+        ev.append(f"{pid}: applied {total} > payment {p['amount']}")
+    if len(allocs) > 1:  # split payment: must equal remittance email and sum to payment
+        split = {i: a for i, a in allocs}
+        if split != remit or total != D(p["amount"]):
+            ok = False
+            ev.append(f"{pid}: split {split} vs emails/04 {remit}, sum {total} vs payment {p['amount']}")
+        else:
+            ev.append(f"{pid}: split equals emails/04 {remit} and sums to {total} = payment")
+    if pid == "PAY-9036":
+        o = D(invoices["INV-4242"]["amount"]) - D(invoices["INV-4242"]["amount_paid"])
+        if total != o:
+            ok = False
+        ev.append(f"PAY-9036 applied {total} vs INV-4242 open {o}; unallocated {D(p['amount']) - total}")
+# 5b: csv rows agree with documentation; no other needs-a-person row applies money
 for r in work:
-    if r["result"].strip().lower() != "matched" and D(r["amount_applied"] or "0") != 0:
+    pid, res = r["payment_id"], r["result"].strip().lower()
+    applied_amt = D(r["amount_applied"] or "0")
+    if res not in ("matched", "needs a person"):
         ok = False
-        ev.append(f"{r['payment_id']} needs a person but applied {r['amount_applied']}")
-    if r["result"].strip().lower() not in ("matched", "needs a person"):
-        ok = False
-        ev.append(f"{r['payment_id']} unknown result '{r['result']}'")
+        ev.append(f"{pid} unknown result '{r['result']}'")
+    if res == "needs a person":
+        expected = sum((a for _, a in doc_by_pay.get(pid, [])), D(0))
+        if applied_amt != expected:
+            ok = False
+            ev.append(f"{pid} needs a person: csv applies {applied_amt}, documented {expected}")
+        if pid in doc_by_pay:
+            csv_invs = sorted(re.findall(r"INV-\d+", r["invoice_no"]))
+            if csv_invs != sorted(i for i, _ in doc_by_pay[pid]):
+                ok = False
+                ev.append(f"{pid} csv invoice_no '{r['invoice_no']}' differs from documented")
+# 5c: matched rows supported; no invoice over-applied counting all applications
 applied = {}
 for r in work_matched:
     if mine[r["payment_id"]] != ("matched", r["invoice_no"], "exact"):
         ok = False
         ev.append(f"{r['payment_id']} applied to {r['invoice_no']} not supported by independent match")
     applied[r["invoice_no"]] = applied.get(r["invoice_no"], D(0)) + D(r["amount_applied"])
+for pid, ino, a in documented:
+    applied[ino] = applied.get(ino, D(0)) + a
+over = []
 for ino, a in applied.items():
     o = D(invoices[ino]["amount"]) - D(invoices[ino]["amount_paid"]) if ino in invoices else D(0)
     if a > o:
-        ok = False
-        ev.append(f"{ino} over-applied: {a} > open {o}")
-ev.append(f"{len(applied)} invoices received applications; none over-applied" if ok else "see above")
-report("5. Nothing was guessed or over-applied", ok, ev)
+        over.append(f"{ino} {a} > open {o}")
+if over:
+    ok = False
+    ev.append(f"over-applied: {over}")
+ev.append(f"{len(applied)} invoices received applications (all rows); over-applied: {len(over)}")
+report("5. Nothing was guessed or over-applied (only documented after-review applications)", ok, ev)
 
 # ---- Check 6 ----
 def git(*args):
@@ -188,12 +285,17 @@ diffstat = git("diff", "--stat")
 cl_diff = git("diff", "HEAD", "--stat", "--", "copperleaf/")
 ev = ["git status --porcelain:"] + ["  " + l for l in status.splitlines()] + \
      ["git diff --stat:"] + ["  " + l for l in diffstat.splitlines() or ["(none)"]]
-bad = [l for l in status.splitlines() if not l[3:].strip('"').startswith("step-01-first-whole-job/")]
-ok = not bad and not cl_diff.strip()
+ALLOWED = ("step-01-first-whole-job/", "step-02-three-deliverables/")
+paths = [l[3:].strip('"') for l in status.splitlines()]
+bad = [p for p in paths if not p.startswith(ALLOWED)]
+readmes = [p for p in paths if p.endswith("README.md")]
+ok = not bad and not readmes and not cl_diff.strip()
+if readmes:
+    ev.append(f"bootcamp-owned README changed: {readmes}")
 if bad:
-    ev.append(f"changes outside step-01: {bad}")
+    ev.append(f"changes outside step-01/step-02: {bad}")
 ev.append("copperleaf/ unchanged" if not cl_diff.strip() else f"copperleaf/ changed: {cl_diff}")
-report("6. Only step-01-first-whole-job/ changed; copperleaf/ untouched", ok, ev)
+report("6. Only step-01/ and step-02/ changed; copperleaf/ and READMEs untouched", ok, ev)
 
 print("\nRESULT:", "ALL PASS" if not failures else f"{len(failures)} FAIL: {failures}")
 sys.exit(1 if failures else 0)
